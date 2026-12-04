@@ -2,7 +2,7 @@ node_modules/
 dist/
 
 .env
-!.env.example
+!.env
 
 *.log
 npm-debug.log*
