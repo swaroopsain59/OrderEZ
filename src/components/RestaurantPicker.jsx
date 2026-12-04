@@ -12,8 +12,8 @@ function RestaurantPicker({ restaurants, title, description, adminMode }) {
 
         <div className="picker-grid">
           {restaurants.map((restaurant) => (
-            <article key={restaurant.slug} className="menu-item">
-              <div className="menu-item-head">
+            <article key={restaurant.slug} className="menu-item picker-card">
+              <div className="menu-item-head picker-card-head">
                 <div>
                   <p className="item-category">{restaurant.slug}</p>
                   <h4>{restaurant.name}</h4>
@@ -22,7 +22,7 @@ function RestaurantPicker({ restaurants, title, description, adminMode }) {
               </div>
               <p className="item-description">{restaurant.tagline}</p>
               <p className="item-description">{restaurant.addressLine}</p>
-              <div className="menu-item-foot">
+              <div className="menu-item-foot picker-card-actions">
                 <a className="secondary-link" href={`/r/${restaurant.slug}/table/T1`}>
                   Open guest demo
                 </a>

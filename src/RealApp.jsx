@@ -443,7 +443,7 @@ function RealApp() {
         </header>
       ) : null}
 
-      <main>
+      <main className="app-main">
         {!isImmersiveRoute ? (
           <section className="hero">
             <div className="hero-copy">

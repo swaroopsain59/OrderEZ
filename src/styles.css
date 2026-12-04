@@ -50,8 +50,15 @@ button {
 }
 
 .app-shell {
+  display: grid;
+  grid-template-rows: auto 1fr;
   min-height: 100vh;
   padding: 24px;
+}
+
+.app-main {
+  display: grid;
+  gap: 24px;
 }
 
 .topbar,
@@ -63,9 +70,9 @@ button {
 }
 
 .topbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 24px;
   margin-bottom: 24px;
 }
@@ -169,7 +176,7 @@ button {
 .hero {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
   gap: 24px;
   margin-bottom: 24px;
   padding: 32px;
@@ -215,6 +222,7 @@ button {
 
 .hero-panel {
   display: grid;
+  align-content: space-between;
   gap: 16px;
 }
 
@@ -351,12 +359,33 @@ button {
 
 .picker-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 18px;
 }
 
 .picker-copy {
   margin-top: 0;
+}
+
+.picker-card {
+  display: grid;
+  grid-template-rows: auto auto auto 1fr auto;
+  min-height: 100%;
+}
+
+.picker-card-head {
+  align-items: start;
+}
+
+.picker-card-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 12px;
+}
+
+.picker-card-actions a {
+  width: 100%;
 }
 
 .admin-menu-panel {
@@ -1208,6 +1237,10 @@ button {
   .hero h2 {
     max-width: 12ch;
   }
+
+  .topbar {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 720px) {
@@ -1234,6 +1267,11 @@ button {
   }
 
   .menu-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .picker-grid,
+  .picker-card-actions {
     grid-template-columns: 1fr;
   }
 
