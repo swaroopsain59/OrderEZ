@@ -136,9 +136,18 @@ function AdminView({
                     <strong>{table.tableCode}</strong>
                     <span>{table.targetUrl}</span>
                   </div>
-                  <a className="secondary-link compact" href={buildApiUrl(table.qrImageUrl)} target="_blank" rel="noreferrer">
-                    Open QR
-                  </a>
+                  <div className="qr-actions">
+                    <a className="secondary-link compact" href={buildApiUrl(table.qrImageUrl)} target="_blank" rel="noreferrer">
+                      Open QR
+                    </a>
+                    <a
+                      className="secondary-link compact"
+                      href={buildApiUrl(`${table.qrImageUrl}?download=1`)}
+                      download={`${table.tableCode}-qr.svg`}
+                    >
+                      Download
+                    </a>
+                  </div>
                 </div>
               ))}
             </div>

@@ -202,11 +202,22 @@ async function bootstrap() {
 
   app.get("/api/public/restaurants/:restaurantSlug/tables/:tableCode/qr", async (request, response, next) => {
     try {
-      const restaurantSlug = request.params.restaurantSlug;
-      const tableCode = request.params.tableCode;
-      const targetUrl = `${config.clientOrigin}/r/${restaurantSlug}/table/${tableCode}`;
+      const context = await getRestaurantPublicContext(
+        pool,
+        request.params.restaurantSlug,
+        request.params.tableCode,
+      );
+      const encodedSlug = encodeURIComponent(context.restaurant.slug);
+      const encodedTable = encodeURIComponent(context.table.tableCode);
+      const targetUrl = `${config.clientOrigin}/r/${encodedSlug}/table/${encodedTable}`;
       const svg = await QRCode.toString(targetUrl, { type: "svg", margin: 1, width: 320 });
-      response.setHeader("Content-Type", "image/svg+xml");
+      response.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+      response.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      response.setHeader("Cache-Control", "public, max-age=300");
+      if (request.query.download === "1" || request.query.download === "true") {
+        const filename = `${context.restaurant.slug}-${context.table.tableCode}-qr.svg`;
+        response.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      }
       response.send(svg);
     } catch (error) {
       next(error);

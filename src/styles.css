@@ -563,10 +563,35 @@ button {
   align-items: flex-start;
 }
 
+.qr-item {
+  flex-wrap: wrap;
+}
+
 .qr-item span {
   display: block;
   max-width: 240px;
   word-break: break-word;
+}
+
+.qr-preview-image {
+  width: 96px;
+  height: 96px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  padding: 6px;
+  flex-shrink: 0;
+}
+
+.qr-item-meta {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.qr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .qr-stack {

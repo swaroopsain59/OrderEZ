@@ -73,6 +73,47 @@ function AdminWorkspace({
     setMenuMessage("Deleted menu item.");
   }
 
+  function printTableQr(table) {
+    const qrSrc = buildApiUrl(table.qrImageUrl);
+    const printWindow = window.open("", "_blank", "width=480,height=640");
+    if (!printWindow) {
+      window.open(qrSrc, "_blank", "noopener,noreferrer");
+      return;
+    }
+
+    const doc = printWindow.document;
+    doc.title = `${restaurant?.name ?? restaurantSlug} - Table ${table.tableCode} QR`;
+
+    const style = doc.createElement("style");
+    style.textContent =
+      "body{font-family:system-ui,-apple-system,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;color:#26180f;background:#fffaf3;text-align:center}" +
+      ".card{border:1px solid rgba(82,56,35,0.18);border-radius:20px;padding:24px;background:#fff;max-width:360px}" +
+      "h1{margin:0 0 6px;font-size:1.35rem}p{margin:0 0 16px;color:#7c6858;font-size:0.95rem}" +
+      "img{width:240px;height:240px;display:block;margin:0 auto 14px}" +
+      "small{display:block;word-break:break-all;color:#7c6858;font-size:0.75rem}";
+    doc.head.appendChild(style);
+
+    const card = doc.createElement("div");
+    card.className = "card";
+    const heading = doc.createElement("h1");
+    heading.textContent = restaurant?.name ?? restaurantSlug;
+    const sub = doc.createElement("p");
+    sub.textContent = `Table ${table.tableCode} — Scan to order`;
+    const img = doc.createElement("img");
+    img.src = qrSrc;
+    img.alt = `QR code for Table ${table.tableCode}`;
+    const urlText = doc.createElement("small");
+    urlText.textContent = table.targetUrl;
+
+    card.append(heading, sub, img, urlText);
+    doc.body.appendChild(card);
+
+    img.addEventListener("load", () => {
+      printWindow.focus();
+      printWindow.print();
+    });
+  }
+
   function openPanel(panelId) {
     if (panelId === "history") {
       setIsHistoryOpen(true);
@@ -391,13 +432,35 @@ function AdminWorkspace({
                       {openQrTableCode === table.tableCode ? (
                         <div className="qr-card-body">
                           <div className="cart-item static qr-item">
-                            <div>
+                            <img
+                              className="qr-preview-image"
+                              src={buildApiUrl(table.qrImageUrl)}
+                              alt={`QR code for ${restaurant?.name ?? restaurantSlug} table ${table.tableCode}`}
+                              loading="lazy"
+                            />
+                            <div className="qr-item-meta">
                               <strong>{table.tableCode} URL</strong>
                               <span>{table.targetUrl}</span>
                             </div>
-                            <a className="secondary-link compact" href={buildApiUrl(table.qrImageUrl)} target="_blank" rel="noreferrer">
-                              Open QR
-                            </a>
+                            <div className="qr-actions">
+                              <a className="secondary-link compact" href={buildApiUrl(table.qrImageUrl)} target="_blank" rel="noreferrer">
+                                Open QR
+                              </a>
+                              <a
+                                className="secondary-link compact"
+                                href={buildApiUrl(`${table.qrImageUrl}?download=1`)}
+                                download={`${restaurantSlug}-${table.tableCode}-qr.svg`}
+                              >
+                                Download
+                              </a>
+                              <button
+                                type="button"
+                                className="ghost-button compact"
+                                onClick={() => printTableQr(table)}
+                              >
+                                Print
+                              </button>
+                            </div>
                           </div>
                         </div>
                       ) : null}

@@ -74,7 +74,9 @@ async function getRestaurantRecord(pool, slug) {
   );
 
   if (!rows.length) {
-    throw new Error("Restaurant not found.");
+    const error = new Error("Restaurant not found.");
+    error.statusCode = 404;
+    throw error;
   }
 
   return rows[0];
@@ -91,7 +93,9 @@ async function getTableRecord(pool, restaurantId, tableCode) {
   );
 
   if (!rows.length) {
-    throw new Error("Table not found.");
+    const error = new Error("Table not found.");
+    error.statusCode = 404;
+    throw error;
   }
 
   return rows[0];
@@ -151,11 +155,15 @@ export async function getRestaurantTables(pool, slug, clientOrigin) {
     [restaurant.id],
   );
 
-  return rows.map((row) => ({
-    ...row,
-    targetUrl: `${clientOrigin}/r/${restaurant.slug}/table/${row.tableCode}`,
-    qrImageUrl: `/api/public/restaurants/${restaurant.slug}/tables/${row.tableCode}/qr`,
-  }));
+  return rows.map((row) => {
+    const encodedSlug = encodeURIComponent(restaurant.slug);
+    const encodedTable = encodeURIComponent(row.tableCode);
+    return {
+      ...row,
+      targetUrl: `${clientOrigin}/r/${encodedSlug}/table/${encodedTable}`,
+      qrImageUrl: `/api/public/restaurants/${encodedSlug}/tables/${encodedTable}/qr`,
+    };
+  });
 }
 
 export async function getAdminMenu(pool, slug) {

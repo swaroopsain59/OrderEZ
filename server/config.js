@@ -126,6 +126,15 @@ function resolveDbConfig() {
   };
 }
 
+function isLocalhostOrigin(origin) {
+  try {
+    const { hostname } = new URL(origin);
+    return hostname === "localhost" || hostname === "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
+
 const isProduction = process.env.NODE_ENV === "production";
 const port = Number(process.env.PORT) || 4000;
 
@@ -133,9 +142,14 @@ const configuredClientOrigins = parseOriginList(process.env.CLIENT_ORIGIN);
 const configuredAppOrigins = parseOriginList(process.env.APP_ORIGIN);
 const renderExternalOrigin = normalizeOrigin(process.env.RENDER_EXTERNAL_URL);
 
+const primaryConfiguredClientOrigin =
+  (isProduction
+    ? configuredClientOrigins.find((origin) => !isLocalhostOrigin(origin))
+    : undefined) || configuredClientOrigins[0];
+
 const clientOrigin =
-  configuredClientOrigins[0] ||
-  (isProduction ? configuredAppOrigins[0] : "") ||
+  primaryConfiguredClientOrigin ||
+  (isProduction ? configuredAppOrigins.find((origin) => !isLocalhostOrigin(origin)) || configuredAppOrigins[0] : "") ||
   "http://localhost:5173";
 
 const appOrigin =
