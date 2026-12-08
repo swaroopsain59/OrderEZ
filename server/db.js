@@ -128,12 +128,22 @@ export async function createDatabasePool() {
     namedPlaceholders: true,
   });
 
-  const schema = await readFile(resolve("server", "schema.sql"), "utf8");
-  await pool.query(schema);
-  await ensureOrdersStatusEnum(pool);
+  try {
+    const schema = await readFile(resolve("server", "schema.sql"), "utf8");
+    await pool.query(schema);
+    await ensureOrdersStatusEnum(pool);
 
-  if (config.seedDefaults) {
-    await seedDefaultsIfEmpty(pool);
+    if (config.seedDefaults) {
+      await seedDefaultsIfEmpty(pool);
+    }
+  } catch (error) {
+    await pool.end().catch(() => {});
+    if (error?.code === "HANDSHAKE_SSL_ERROR" || /self[- ]signed certificate|certificate/i.test(error?.message ?? "")) {
+      throw new Error(
+        `MySQL SSL verification failed (${error.message}). Verify that MYSQL_SSL_CA contains the valid Aiven CA certificate PEM.`,
+      );
+    }
+    throw error;
   }
 
   return pool;
