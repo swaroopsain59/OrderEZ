@@ -26,11 +26,19 @@ function toDisplayMessage(error, fallbackMessage) {
 }
 
 function getSocketServerUrl() {
-  if (!import.meta.env.DEV) {
-    return undefined;
+  const configuredSocketUrl = (import.meta.env.VITE_SOCKET_URL ?? import.meta.env.VITE_API_BASE_URL ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+
+  if (configuredSocketUrl) {
+    return configuredSocketUrl;
   }
 
-  return `http://${window.location.hostname}:4000`;
+  if (import.meta.env.DEV) {
+    return `http://${window.location.hostname}:4000`;
+  }
+
+  return undefined;
 }
 
 function RealApp() {

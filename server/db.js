@@ -13,7 +13,6 @@ const RESTAURANT_SEEDS = [
     addressLine: "A/C-2, Sawai Jai Singh Highway, Sen Colony, Bani Park, Jaipur 302016",
     phone: "+91 98296 64488",
     hoursSummary: "Open daily, around 7:00 AM to 11:00 PM",
-    adminPasscode: "1234",
   },
 ];
 
@@ -105,18 +104,21 @@ const MENU_TEMPLATE = [
 ];
 
 export async function createDatabasePool() {
-  const adminConnection = await mysql.createConnection({
-    host: config.db.host,
-    port: config.db.port,
-    user: config.db.user,
-    password: config.db.password,
-    multipleStatements: true,
-  });
+  if (config.createDatabaseIfMissing) {
+    const adminConnection = await mysql.createConnection({
+      host: config.db.host,
+      port: config.db.port,
+      user: config.db.user,
+      password: config.db.password,
+      ssl: config.db.ssl,
+      multipleStatements: true,
+    });
 
-  await adminConnection.query(
-    `CREATE DATABASE IF NOT EXISTS \`${config.db.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
-  );
-  await adminConnection.end();
+    await adminConnection.query(
+      `CREATE DATABASE IF NOT EXISTS \`${config.db.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+    );
+    await adminConnection.end();
+  }
 
   const pool = mysql.createPool({
     ...config.db,
@@ -128,77 +130,103 @@ export async function createDatabasePool() {
 
   const schema = await readFile(resolve("server", "schema.sql"), "utf8");
   await pool.query(schema);
-  await pool.query(
-    `
-      ALTER TABLE orders
-      MODIFY COLUMN status ENUM('pending', 'preparing', 'served', 'paid', 'cancelled') NOT NULL DEFAULT 'pending'
-    `,
-  );
-  await seedDefaults(pool);
+  await ensureOrdersStatusEnum(pool);
+
+  if (config.seedDefaults) {
+    await seedDefaultsIfEmpty(pool);
+  }
+
   return pool;
+}
+
+async function ensureOrdersStatusEnum(pool) {
+  const [columns] = await pool.query(
+    `
+      SELECT COLUMN_TYPE
+      FROM INFORMATION_SCHEMA.COLUMNS
+      WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'status'
+    `,
+    [config.db.database],
+  );
+
+  const columnType = String(columns[0]?.COLUMN_TYPE ?? "");
+  if (!columnType.includes("'cancelled'") || !columnType.includes("'paid'")) {
+    await pool.query(
+      `
+        ALTER TABLE orders
+        MODIFY COLUMN status ENUM('pending', 'preparing', 'served', 'paid', 'cancelled') NOT NULL DEFAULT 'pending'
+      `,
+    );
+  }
 }
 
 function hashPasscode(passcode) {
   return createHash("sha256").update(passcode).digest("hex");
 }
 
-async function seedDefaults(pool) {
-  for (const restaurant of RESTAURANT_SEEDS) {
-    await pool.query(
-      `
-        INSERT INTO restaurants (id, name, slug, tagline, address_line, phone, hours_summary, admin_passcode_hash)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE
-          name = VALUES(name),
-          tagline = VALUES(tagline),
-          address_line = VALUES(address_line),
-          phone = VALUES(phone),
-          hours_summary = VALUES(hours_summary),
-          admin_passcode_hash = VALUES(admin_passcode_hash)
-      `,
-      [
-        restaurant.id,
-        restaurant.name,
-        restaurant.slug,
-        restaurant.tagline,
-        restaurant.addressLine,
-        restaurant.phone,
-        restaurant.hoursSummary,
-        hashPasscode(restaurant.adminPasscode),
-      ],
-    );
+async function seedDefaultsIfEmpty(pool) {
+  const [[row]] = await pool.query(`SELECT COUNT(*) AS count FROM restaurants`);
+  if (Number(row?.count ?? 0) > 0) {
+    return;
+  }
 
-    for (let tableNumber = 1; tableNumber <= 12; tableNumber += 1) {
-      await pool.query(
+  if (!config.adminPasscode) {
+    throw new Error("ADMIN_PASSCODE environment variable is required to initialize the default restaurant.");
+  }
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    for (const restaurant of RESTAURANT_SEEDS) {
+      await connection.query(
         `
-          INSERT INTO restaurant_tables (id, restaurant_id, table_code, qr_token)
-          VALUES (?, ?, ?, ?)
-          ON DUPLICATE KEY UPDATE qr_token = VALUES(qr_token)
+          INSERT IGNORE INTO restaurants (id, name, slug, tagline, address_line, phone, hours_summary, admin_passcode_hash)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `,
         [
-          `${restaurant.id}-table-${tableNumber}`,
           restaurant.id,
-          `T${tableNumber}`,
-          `${restaurant.slug}-table-${tableNumber}`,
+          restaurant.name,
+          restaurant.slug,
+          restaurant.tagline,
+          restaurant.addressLine,
+          restaurant.phone,
+          restaurant.hoursSummary,
+          hashPasscode(config.adminPasscode),
         ],
       );
+
+      for (let tableNumber = 1; tableNumber <= 12; tableNumber += 1) {
+        await connection.query(
+          `
+            INSERT IGNORE INTO restaurant_tables (id, restaurant_id, table_code, qr_token)
+            VALUES (?, ?, ?, ?)
+          `,
+          [
+            `${restaurant.id}-table-${tableNumber}`,
+            restaurant.id,
+            `T${tableNumber}`,
+            `${restaurant.slug}-table-${tableNumber}`,
+          ],
+        );
+      }
+
+      for (const menuItem of MENU_TEMPLATE) {
+        await connection.query(
+          `
+            INSERT IGNORE INTO menu_items (id, restaurant_id, name, category, price, prep_time, tag_label, description)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          `,
+          [`${restaurant.id}-${menuItem[0]}`, restaurant.id, ...menuItem.slice(1)],
+        );
+      }
     }
 
-    for (const menuItem of MENU_TEMPLATE) {
-      await pool.query(
-        `
-          INSERT INTO menu_items (id, restaurant_id, name, category, price, prep_time, tag_label, description)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-          ON DUPLICATE KEY UPDATE
-            name = VALUES(name),
-            category = VALUES(category),
-            price = VALUES(price),
-            prep_time = VALUES(prep_time),
-            tag_label = VALUES(tag_label),
-            description = VALUES(description)
-        `,
-        [`${restaurant.id}-${menuItem[0]}`, restaurant.id, ...menuItem.slice(1)],
-      );
-    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
 }

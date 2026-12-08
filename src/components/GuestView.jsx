@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { currency, getStatusTone, ORDER_STATUS_STEPS, STATUS_LABELS } from "../format";
 
 const GUEST_SECTIONS = ["home", "menu", "orders"];
@@ -29,6 +29,10 @@ function GuestView({
   const [isQuickMenuOpen, setIsQuickMenuOpen] = useState(false);
   const [sheetItem, setSheetItem] = useState(null);
   const [sheetQuantity, setSheetQuantity] = useState(1);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const searchContainerRef = useRef(null);
+  const searchInputRef = useRef(null);
+  const pointerInsideSearchRef = useRef(false);
 
   const cartCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
@@ -85,9 +89,82 @@ function GuestView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [sheetItem]);
 
+  useEffect(() => {
+    if (!isSearchOpen) {
+      return undefined;
+    }
+
+    const onPointerDown = (event) => {
+      if (searchContainerRef.current?.contains(event.target)) {
+        pointerInsideSearchRef.current = true;
+        return;
+      }
+
+      pointerInsideSearchRef.current = false;
+      setIsSearchOpen(false);
+    };
+
+    const onPointerUp = () => {
+      window.setTimeout(() => {
+        pointerInsideSearchRef.current = false;
+      }, 0);
+    };
+
+    const onKeyDown = (event) => {
+      if (event.key === "Escape" || event.key === "Esc" || event.code === "Escape" || event.keyCode === 27) {
+        event.preventDefault();
+        setIsSearchOpen(false);
+        searchInputRef.current?.blur();
+      }
+    };
+
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [isSearchOpen]);
+
   function openSection(sectionId) {
     setActiveSection(sectionId);
     document.getElementById(`guest-${sectionId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function handleSearchKeyDown(event) {
+    if (event.key === "Escape" || event.key === "Esc" || event.code === "Escape" || event.keyCode === 27) {
+      event.preventDefault();
+      event.stopPropagation();
+      setIsSearchOpen(false);
+      searchInputRef.current?.blur();
+    }
+  }
+
+  function handleSearchBlur(event) {
+    const nextFocused = event.relatedTarget;
+    if (nextFocused && searchContainerRef.current?.contains(nextFocused)) {
+      return;
+    }
+
+    if (!nextFocused && pointerInsideSearchRef.current) {
+      return;
+    }
+
+    setIsSearchOpen(false);
+  }
+
+  function handleSelectCategory(category) {
+    updateFilter("category", category);
+    setIsSearchOpen(false);
+    searchInputRef.current?.blur();
+  }
+
+  function handleSelectSuggestion(item) {
+    setIsSearchOpen(false);
+    searchInputRef.current?.blur();
+    openAddSheet(item);
   }
 
   function openAddSheet(item) {
@@ -206,53 +283,81 @@ function GuestView({
         </div>
       </section>
 
-      <section id="guest-menu" className="guest-section guest-menu-panel">
-        <div className="guest-menu-sticky">
-          <div className="section-heading guest-menu-heading">
-            <div>
-              <p className="eyebrow">Menu</p>
-              <h3>Everything worth ordering, without the clutter</h3>
-            </div>
-            <button type="button" className="secondary-button compact" onClick={requestWaiter}>
-              Call waiter
-            </button>
+      <section id="guest-menu" className={`guest-section guest-menu-panel ${isSearchOpen ? "search-open" : ""}`}>
+        <div className="section-heading guest-menu-heading">
+          <div>
+            <p className="eyebrow">Menu</p>
+            <h3>Everything worth ordering, without the clutter</h3>
           </div>
+          <button type="button" className="secondary-button compact" onClick={requestWaiter}>
+            Call waiter
+          </button>
+        </div>
 
+        <div
+          ref={searchContainerRef}
+          className={`guest-menu-sticky ${isSearchOpen ? "open" : ""}`}
+          onBlur={handleSearchBlur}
+          onKeyDown={handleSearchKeyDown}
+        >
           <input
+            ref={searchInputRef}
             className="search-input guest-search"
             type="search"
             value={filters.query}
+            onFocus={() => setIsSearchOpen(true)}
+            onClick={() => setIsSearchOpen(true)}
+            onKeyDown={handleSearchKeyDown}
             onChange={(event) => updateFilter("query", event.target.value)}
             placeholder="Search chai, snacks, sandwiches, or tags"
+            aria-label="Search menu items"
+            aria-expanded={isSearchOpen}
+            aria-controls="guest-search-dropdown"
           />
 
-          {signatureItems.length ? (
-            <div className="signature-strip">
-              {signatureItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="signature-chip"
-                  onClick={() => openAddSheet(item)}
-                >
-                  <span>{item.tag}</span>
-                  <strong>{item.name}</strong>
-                </button>
-              ))}
-            </div>
-          ) : null}
+          <div
+            id="guest-search-dropdown"
+            className={`guest-search-dropdown ${isSearchOpen ? "open" : ""}`}
+            aria-hidden={!isSearchOpen}
+          >
+            {signatureItems.length ? (
+              <div className="guest-dropdown-group">
+                <p className="guest-dropdown-label">Popular suggestions</p>
+                <div className="signature-strip">
+                  {signatureItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="signature-chip"
+                      tabIndex={isSearchOpen ? 0 : -1}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => handleSelectSuggestion(item)}
+                    >
+                      <span>{item.tag}</span>
+                      <strong>{item.name}</strong>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
-          <div className="category-row guest-category-row">
-            {categories.map((category) => (
-              <button
-                key={category}
-                type="button"
-                className={`filter-chip ${filters.category === category ? "active" : ""}`}
-                onClick={() => updateFilter("category", category)}
-              >
-                {category}
-              </button>
-            ))}
+            <div className="guest-dropdown-group">
+              <p className="guest-dropdown-label">Categories</p>
+              <div className="category-row guest-category-row">
+                {categories.map((category) => (
+                  <button
+                    key={category}
+                    type="button"
+                    className={`filter-chip ${filters.category === category ? "active" : ""}`}
+                    tabIndex={isSearchOpen ? 0 : -1}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => handleSelectCategory(category)}
+                  >
+                    {category}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 

@@ -1,3 +1,14 @@
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+
+export function buildApiUrl(path) {
+  if (/^https?:\/\//i.test(path)) {
+    return path;
+  }
+
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return API_BASE_URL ? `${API_BASE_URL}${normalizedPath}` : normalizedPath;
+}
+
 export async function apiFetch(path, options = {}) {
   const { timeoutMs, ...fetchOptions } = options;
   const mergedHeaders = {
@@ -11,7 +22,7 @@ export async function apiFetch(path, options = {}) {
 
   let response;
   try {
-    response = await fetch(path, {
+    response = await fetch(buildApiUrl(path), {
       ...fetchOptions,
       headers: mergedHeaders,
       signal: controller ? controller.signal : fetchOptions.signal,
@@ -36,7 +47,16 @@ export async function apiFetch(path, options = {}) {
     return null;
   }
 
-  const data = await response.json();
+  const rawBody = await response.text();
+  let data = {};
+  if (rawBody) {
+    try {
+      data = JSON.parse(rawBody);
+    } catch {
+      data = { message: rawBody };
+    }
+  }
+
   if (!response.ok) {
     const error = new Error(data.message || "Request failed.");
     error.status = response.status;

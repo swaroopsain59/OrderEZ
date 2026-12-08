@@ -5,7 +5,7 @@ function AdminLogin({ adminPasscode, errorMessage, isSubmitting, onChangePasscod
         <p className="eyebrow">Staff access</p>
         <h3>Admin dashboard is now backed by server auth.</h3>
         <p className="hero-text">
-          This login now hits the Express backend and returns an admin session token. For the demo, the passcode is still 1234.
+          Sign in with your restaurant&apos;s staff passcode to manage live orders, tables, and menu items.
         </p>
         <form className="login-form" onSubmit={onUnlock}>
           <input
@@ -14,6 +14,8 @@ function AdminLogin({ adminPasscode, errorMessage, isSubmitting, onChangePasscod
             value={adminPasscode}
             onChange={(event) => onChangePasscode(event.target.value)}
             placeholder="Enter admin passcode"
+            autoComplete="current-password"
+            required
           />
           <button className="primary-button" type="submit" disabled={isSubmitting}>
             {isSubmitting ? "Unlocking..." : "Unlock admin"}
