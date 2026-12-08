@@ -42,39 +42,87 @@ function addLocalhostVariants(origins, origin) {
   return origins;
 }
 
+function normalizePemCertificate(rawValue) {
+  const trimmed = String(rawValue ?? "").trim();
+  if (!trimmed) {
+    return "";
+  }
+
+  const unquoted =
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+      ? trimmed.slice(1, -1).trim()
+      : trimmed;
+
+  return unquoted.replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n");
+}
+
+function resolveSslConfig({ host, sslMode, urlSslMode }) {
+  const sslCa = normalizePemCertificate(process.env.MYSQL_SSL_CA);
+
+  if (sslMode === "skip-verify" || sslMode === "no-verify") {
+    throw new Error(
+      "Insecure MYSQL_SSL mode is not allowed. Set MYSQL_SSL=true and provide the PEM certificate in MYSQL_SSL_CA.",
+    );
+  }
+
+  if (sslCa && (!sslCa.includes("-----BEGIN CERTIFICATE-----") || !sslCa.includes("-----END CERTIFICATE-----"))) {
+    throw new Error(
+      "Invalid MYSQL_SSL_CA value. Provide valid PEM certificate contents starting with '-----BEGIN CERTIFICATE-----'.",
+    );
+  }
+
+  const isAivenHost = String(host ?? "").trim().toLowerCase().endsWith(".aivencloud.com");
+  const sslEnabledByMode = ["true", "1", "required", "verify-ca", "verify-full"].includes(sslMode);
+  const sslEnabledByUrl = ["REQUIRED", "VERIFY_CA", "VERIFY_IDENTITY"].includes(urlSslMode);
+  const sslRequired = Boolean(sslCa) || sslEnabledByMode || sslEnabledByUrl || isAivenHost;
+
+  if (!sslRequired) {
+    return undefined;
+  }
+
+  if (!sslCa) {
+    throw new Error(
+      "Missing MYSQL_SSL_CA environment variable. SSL is enabled for MySQL; provide the Aiven CA certificate PEM in MYSQL_SSL_CA.",
+    );
+  }
+
+  return {
+    ca: sslCa,
+    rejectUnauthorized: true,
+  };
+}
+
 function resolveDbConfig() {
   const connectionUrl = String(process.env.MYSQL_URL ?? process.env.DATABASE_URL ?? "").trim();
   const sslMode = String(process.env.MYSQL_SSL ?? "").trim().toLowerCase();
-  const ssl =
-    sslMode === "true" || sslMode === "required"
-      ? { rejectUnauthorized: true }
-      : sslMode === "skip-verify" || sslMode === "no-verify"
-        ? { rejectUnauthorized: false }
-        : undefined;
 
   if (connectionUrl) {
     const parsed = new URL(connectionUrl);
+    const host = parsed.hostname;
+    const urlSslMode = String(parsed.searchParams.get("ssl-mode") ?? "").trim().toUpperCase();
+    const ssl = resolveSslConfig({ host, sslMode, urlSslMode });
+
     return {
-      host: parsed.hostname,
+      host,
       port: Number(parsed.port) || 3306,
       user: decodeURIComponent(parsed.username),
       password: decodeURIComponent(parsed.password),
       database: parsed.pathname.replace(/^\//, ""),
-      ssl:
-        ssl ??
-        (parsed.searchParams.get("ssl-mode")?.toUpperCase() === "REQUIRED"
-          ? { rejectUnauthorized: false }
-          : undefined),
+      ...(ssl ? { ssl } : {}),
     };
   }
 
+  const host = process.env.MYSQL_HOST ?? "127.0.0.1";
+  const ssl = resolveSslConfig({ host, sslMode, urlSslMode: "" });
+
   return {
-    host: process.env.MYSQL_HOST ?? "127.0.0.1",
+    host,
     port: Number(process.env.MYSQL_PORT) || 3306,
     user: process.env.MYSQL_USER ?? "root",
     password: process.env.MYSQL_PASSWORD ?? "",
     database: process.env.MYSQL_DATABASE ?? "orderez",
-    ssl,
+    ...(ssl ? { ssl } : {}),
   };
 }
 
