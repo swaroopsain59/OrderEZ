@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { config } from "./config.js";
 
 const GST_RATE = 0.18;
 const INDIA_TIMEZONE = "Asia/Kolkata";
@@ -26,6 +27,19 @@ function validateMenuPayload(menuItem) {
 
 function hashPasscode(passcode) {
   return createHash("sha256").update(passcode).digest("hex");
+}
+
+function timingSafeHashMatch(leftHex, rightHex) {
+  if (typeof leftHex !== "string" || typeof rightHex !== "string" || leftHex.length !== rightHex.length) {
+    return false;
+  }
+
+  return timingSafeEqual(Buffer.from(leftHex, "hex"), Buffer.from(rightHex, "hex"));
+}
+
+function toPublicRestaurant(restaurant) {
+  const { adminPasscodeHash: _removed, ...publicFields } = restaurant;
+  return publicFields;
 }
 
 function getIndiaTodayRange() {
@@ -151,16 +165,36 @@ export async function getAdminMenu(pool, slug) {
 
 export async function verifyAdminPasscode(pool, slug, passcode) {
   const restaurant = await getRestaurantRecord(pool, slug);
+  const normalizedPasscode = typeof passcode === "string" ? passcode.trim() : "";
+
+  if (!normalizedPasscode) {
+    return {
+      restaurant: toPublicRestaurant(restaurant),
+      isValid: false,
+    };
+  }
+
+  const submittedHash = hashPasscode(normalizedPasscode);
+  const expectedHash =
+    restaurant.id === "gulab-ji-chai-bani-park" && config.adminPasscode
+      ? hashPasscode(config.adminPasscode)
+      : restaurant.adminPasscodeHash;
+
   return {
-    restaurant,
-    isValid: restaurant.adminPasscodeHash === hashPasscode(passcode),
+    restaurant: toPublicRestaurant(restaurant),
+    isValid: timingSafeHashMatch(submittedHash, expectedHash),
   };
 }
 
 export async function createRestaurant(pool, payload) {
   const slug = payload.slug.trim().toLowerCase();
   const restaurantId = slug;
-  const passcodeHash = hashPasscode(payload.adminPasscode);
+  const adminPasscode = String(payload.adminPasscode ?? "").trim();
+  if (!adminPasscode) {
+    throw new Error("Admin passcode is required.");
+  }
+
+  const passcodeHash = hashPasscode(adminPasscode);
   const tableCount = Math.max(1, Math.min(Number(payload.tableCount ?? 10), 50));
 
   await pool.query(
@@ -209,7 +243,7 @@ export async function createRestaurant(pool, payload) {
     );
   }
 
-  return getRestaurantRecord(pool, slug);
+  return toPublicRestaurant(await getRestaurantRecord(pool, slug));
 }
 
 export async function createMenuItem(pool, restaurantSlug, payload) {

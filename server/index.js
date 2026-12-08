@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import QRCode from "qrcode";
 import { Server as SocketServer } from "socket.io";
 import { createDatabasePool } from "./db.js";
-import { config } from "./config.js";
+import { config, validateProductionConfig } from "./config.js";
 import {
   clearWaiterCall,
   createOrder,
@@ -31,15 +31,69 @@ import {
   getWaiterCalls,
 } from "./platformRepository.js";
 
-const activeAdminTokens = new Map();
 const distDir = resolve("dist");
 const distIndex = resolve(distDir, "index.html");
 
+function normalizeOrigin(origin) {
+  return String(origin ?? "").trim().replace(/\/+$/, "");
+}
+
 function isAllowedOrigin(origin) {
-  return !origin || config.clientOrigins.includes(origin);
+  if (!origin) {
+    return true;
+  }
+
+  return config.clientOrigins.includes(normalizeOrigin(origin));
+}
+
+function signAdminToken(slug) {
+  const now = Date.now();
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub: "admin",
+      slug,
+      iat: now,
+      exp: now + config.adminTokenTtlMs,
+    }),
+  ).toString("base64url");
+  const signature = crypto
+    .createHmac("sha256", config.adminTokenSecret)
+    .update(payload)
+    .digest("base64url");
+  return `${payload}.${signature}`;
+}
+
+function verifyAdminToken(token, expectedSlug) {
+  if (typeof token !== "string" || !token.includes(".")) {
+    return false;
+  }
+
+  const [payload, signature] = token.split(".");
+  if (!payload || !signature) {
+    return false;
+  }
+
+  const expectedSignature = crypto
+    .createHmac("sha256", config.adminTokenSecret)
+    .update(payload)
+    .digest("base64url");
+
+  const actualBuf = Buffer.from(signature);
+  const expectedBuf = Buffer.from(expectedSignature);
+  if (actualBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(actualBuf, expectedBuf)) {
+    return false;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    return parsed?.sub === "admin" && parsed?.slug === expectedSlug && Number(parsed?.exp) > Date.now();
+  } catch {
+    return false;
+  }
 }
 
 async function bootstrap() {
+  validateProductionConfig();
   const pool = await createDatabasePool();
   const app = express();
   const server = createServer(app);
@@ -48,15 +102,19 @@ async function bootstrap() {
       origin: (origin, callback) => {
         callback(null, isAllowedOrigin(origin));
       },
+      methods: ["GET", "POST"],
       credentials: true,
     },
   });
 
+  app.set("trust proxy", 1);
   app.use(
     cors({
       origin: (origin, callback) => {
         callback(null, isAllowedOrigin(origin));
       },
+      methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization"],
       credentials: true,
     }),
   );
@@ -146,7 +204,7 @@ async function bootstrap() {
     try {
       const restaurantSlug = request.params.restaurantSlug;
       const tableCode = request.params.tableCode;
-      const targetUrl = `${config.appOrigin}/r/${restaurantSlug}/table/${tableCode}`;
+      const targetUrl = `${config.clientOrigin}/r/${restaurantSlug}/table/${tableCode}`;
       const svg = await QRCode.toString(targetUrl, { type: "svg", margin: 1, width: 320 });
       response.setHeader("Content-Type", "image/svg+xml");
       response.send(svg);
@@ -163,8 +221,7 @@ async function bootstrap() {
         return;
       }
 
-      const token = crypto.randomUUID();
-      activeAdminTokens.set(token, auth.restaurant.slug);
+      const token = signAdminToken(auth.restaurant.slug);
       response.json({ token, restaurant: auth.restaurant });
     } catch (error) {
       next(error);
@@ -172,8 +229,9 @@ async function bootstrap() {
   });
 
   app.use("/api/admin/restaurants/:restaurantSlug", (request, response, next) => {
-    const token = request.headers.authorization?.replace("Bearer ", "");
-    if (!token || activeAdminTokens.get(token) !== request.params.restaurantSlug) {
+    const authHeader = request.headers.authorization ?? "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!verifyAdminToken(token, request.params.restaurantSlug)) {
       response.status(401).json({ message: "Unauthorized." });
       return;
     }
@@ -214,7 +272,7 @@ async function bootstrap() {
 
   app.get("/api/admin/restaurants/:restaurantSlug/tables", async (request, response, next) => {
     try {
-      response.json(await getRestaurantTables(pool, request.params.restaurantSlug, config.appOrigin));
+      response.json(await getRestaurantTables(pool, request.params.restaurantSlug, config.clientOrigin));
     } catch (error) {
       next(error);
     }
@@ -284,6 +342,10 @@ async function bootstrap() {
     app.get(/^\/(?!api).*/, (_request, response) => {
       response.sendFile(distIndex);
     });
+  } else {
+    app.get("/", (_request, response) => {
+      response.json({ ok: true, service: "orderez-api" });
+    });
   }
 
   app.use((error, _request, response, _next) => {
@@ -291,7 +353,7 @@ async function bootstrap() {
     response.status(status).json({ message: error.message || "Unexpected server error." });
   });
 
-  server.listen(config.port, () => {
+  server.listen(config.port, "0.0.0.0", () => {
     console.log(`OrderEZ API listening on http://localhost:${config.port}`);
   });
 }

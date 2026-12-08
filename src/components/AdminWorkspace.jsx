@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { buildApiUrl } from "../api";
 import { currency, getStatusTone, ORDER_STATUS_STEPS, STATUS_LABELS } from "../format";
 
 const EMPTY_MENU_FORM = {
@@ -394,7 +395,7 @@ function AdminWorkspace({
                               <strong>{table.tableCode} URL</strong>
                               <span>{table.targetUrl}</span>
                             </div>
-                            <a className="secondary-link compact" href={table.qrImageUrl} target="_blank" rel="noreferrer">
+                            <a className="secondary-link compact" href={buildApiUrl(table.qrImageUrl)} target="_blank" rel="noreferrer">
                               Open QR
                             </a>
                           </div>
